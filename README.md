@@ -1,8 +1,9 @@
 # Migraine Discord Bot
 
-A local Discord bot that nags you in a channel every 30 minutes, starting
+A Discord bot that nags you in a channel every 30 minutes, starting
 at 9am each day, until you log yesterday's migraine data via `/migraine`.
-Entries are saved to a CSV on your Desktop.
+Entries are saved to a CSV (on your Desktop when run locally, or in a
+persistent data directory when deployed on a VPS).
 
 ## How it works
 
@@ -65,7 +66,9 @@ interactions.
 
 ## Testing without waiting a real day
 
-Temporarily set in `.env`:
+Temporarily set in `.env` (on the VPS: edit
+`/opt/migraine_discord_bot/.env` and run `sudo systemctl restart
+migraine-bot`):
 
 ```
 NAG_START_HOUR=0
@@ -82,10 +85,52 @@ values (`9`, `5`, `30`) afterward.
 
 ## Keeping it running
 
-This script needs to stay running to nag you — it does **not** run
-itself on a schedule. Leave the terminal open, or (optional, not set up
-by default) configure it to start automatically via Windows Task
-Scheduler / run as a background service.
+The bot needs to stay running to nag you — it does **not** run itself on
+a schedule.
+
+### VPS (systemd)
+
+`deploy.sh` installs the bot as a hardened systemd service on a
+Debian/Ubuntu VPS:
+
+| Piece | Location |
+| --- | --- |
+| Code + venv | `/opt/migraine_discord_bot` |
+| Service user | `migrainebot` (system user, no login) |
+| Data (`migraine_log.csv`, `nag_state.json`) | `/var/lib/migraine-discord-bot` |
+| Service unit | `/etc/systemd/system/migraine-bot.service` |
+
+```bash
+# First-time deploy (run from the repo root on the VPS, as root)
+sudo ./deploy.sh --tz America/Chicago --csv /path/to/existing/migraine_log.csv
+
+# After pulling code changes - safe to re-run; existing data is preserved
+sudo ./deploy.sh --tz America/Chicago
+```
+
+- `--tz` is required and pins the service timezone so `NAG_START_HOUR`
+  is your local 9am even when the server clock is UTC.
+- `--csv` optionally imports an existing `migraine_log.csv`; add
+  `--force-csv` to overwrite a CSV already present in the data dir.
+- The installer rewrites `MIGRAINE_CSV_PATH` / `MIGRAINE_STATE_PATH` in
+  the deployed `.env` to point at the data dir.
+
+Manage it with:
+
+```bash
+sudo systemctl status migraine-bot
+sudo systemctl restart migraine-bot        # after editing code or .env
+sudo journalctl -u migraine-bot -f         # live logs
+sudo -u migrainebot cat /var/lib/migraine-discord-bot/migraine_log.csv
+```
+
+The deployed `.env` lives at `/opt/migraine_discord_bot/.env` (mode 600,
+owned by `migrainebot`).
+
+### Locally
+
+Leave the terminal open, or configure the script to start automatically
+via Windows Task Scheduler / your OS's service manager.
 
 ## Future ideas
 
