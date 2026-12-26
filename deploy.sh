@@ -116,7 +116,9 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now migraine-bot.service
+# Restart on every deployment so an already-running service loads the copied code.
+systemctl enable migraine-bot.service
+systemctl restart migraine-bot.service
 
 echo "==> Waiting for startup..."
 sleep 5

@@ -41,8 +41,13 @@ def parse_date_arg(date_str: Optional[str]):
 @bot.event
 async def setup_hook():
     guild = discord.Object(id=config.GUILD_ID)
+
+    # Sync globally as well so commands removed from the code (for example
+    # an older /migraines command) do not remain visible indefinitely.
+    await bot.tree.sync()
     bot.tree.copy_global_to(guild=guild)
-    await bot.tree.sync(guild=guild)
+    synced = await bot.tree.sync(guild=guild)
+    print(f"Synced guild commands: {[command.name for command in synced]}")
     nag_loop.start()
 
 
@@ -95,31 +100,63 @@ async def before_nag_loop():
 YES_NO_CHOICES = [Choice(name="Yes", value="yes"), Choice(name="No", value="no")]
 
 
+TIMING_CHOICES = [
+    Choice(name="Morning", value="morning"),
+    Choice(name="Afternoon", value="afternoon"),
+    Choice(name="Night", value="night"),
+]
+
+
 @bot.tree.command(name="migraine", description="Log migraine data for a day")
 @app_commands.describe(
     migraine="Did you have a migraine?",
     maxalt="Did you take Maxalt?",
+    otc_painkiller="Did you take an over-the-counter painkiller?",
+    alcohol="Did you drink alcohol?",
+    hard_exercise="Did you do hard exercise?",
+    nap="Did you take a nap?",
+    bad_sleep="Did you sleep badly?",
+    dehydrated="Were you dehydrated?",
+    migraine_timing="When was the migraine? Required when migraine is Yes.",
     date="Date to log, YYYY-MM-DD (defaults to yesterday)",
-    severity="Severity 1-5",
-    hydration="Hydration level 0-2",
-    sweat_hard="Sweated hard / intense exercise that day?",
-    sleep="Sleep quality 0-2",
-    overwrite="Required to replace a date that's already logged",
+    overwrite="Replace a date that's already logged",
 )
 @app_commands.choices(
-    migraine=YES_NO_CHOICES, maxalt=YES_NO_CHOICES, sweat_hard=YES_NO_CHOICES
+    migraine=YES_NO_CHOICES,
+    maxalt=YES_NO_CHOICES,
+    otc_painkiller=YES_NO_CHOICES,
+    alcohol=YES_NO_CHOICES,
+    hard_exercise=YES_NO_CHOICES,
+    nap=YES_NO_CHOICES,
+    bad_sleep=YES_NO_CHOICES,
+    dehydrated=YES_NO_CHOICES,
+    migraine_timing=TIMING_CHOICES,
 )
 async def migraine(
     interaction: discord.Interaction,
     migraine: Choice[str],
     maxalt: Choice[str],
+    otc_painkiller: Choice[str],
+    alcohol: Choice[str],
+    hard_exercise: Choice[str],
+    nap: Choice[str],
+    bad_sleep: Choice[str],
+    dehydrated: Choice[str],
+    migraine_timing: Optional[Choice[str]] = None,
     date: Optional[str] = None,
-    severity: Optional[app_commands.Range[int, 1, 5]] = None,
-    hydration: Optional[app_commands.Range[int, 0, 2]] = None,
-    sweat_hard: Optional[Choice[str]] = None,
-    sleep: Optional[app_commands.Range[int, 0, 2]] = None,
     overwrite: Optional[bool] = False,
 ):
+    if migraine.value == "yes" and migraine_timing is None:
+        await interaction.response.send_message(
+            "Please select a migraine timing when migraine is Yes.", ephemeral=True
+        )
+        return
+    if migraine.value == "no" and migraine_timing is not None:
+        await interaction.response.send_message(
+            "Leave migraine timing blank when migraine is No.", ephemeral=True
+        )
+        return
+
     target_date, err = parse_date_arg(date)
     if err:
         await interaction.response.send_message(err, ephemeral=True)
@@ -138,20 +175,32 @@ async def migraine(
         target_date,
         migraine=migraine.value,
         maxalt=maxalt.value,
-        severity=severity,
-        hydration=hydration,
-        sweat_hard=sweat_hard.value if sweat_hard else None,
-        sleep=sleep,
+        otc_painkiller=otc_painkiller.value,
+        alcohol=alcohol.value,
+        hard_exercise=hard_exercise.value,
+        nap=nap.value,
+        migraine_timing=migraine_timing.value if migraine_timing else None,
+        bad_sleep=bad_sleep.value,
+        dehydrated=dehydrated.value,
     )
+    stats = storage.migraine_stats(target_date)
 
     verb = "Overwrote" if overwrite else "Logged"
     summary = (
         f"{verb} **{target_date}**: migraine={migraine.value}"
         f", maxalt={maxalt.value}"
-        f", severity={severity if severity is not None else '-'}"
-        f", hydration={hydration if hydration is not None else '-'}"
-        f", sweat_hard={sweat_hard.value if sweat_hard else '-'}"
-        f", sleep={sleep if sleep is not None else '-'}"
+        f", otc_painkiller={otc_painkiller.value}"
+        f", alcohol={alcohol.value}"
+        f", hard_exercise={hard_exercise.value}"
+        f", nap={nap.value}"
+        f", migraine_timing={migraine_timing.value if migraine_timing else '-'}"
+        f", bad_sleep={bad_sleep.value}"
+        f", dehydrated={dehydrated.value}"
+        f"\n\n**Migraine stats through {target_date}**:"
+        f"\n- Migraines in the last 7 days: {stats['seven_day_migraines']}"
+        f"\n- Migraine day streak: {stats['migraine_streak']}"
+        f"\n- Days with a migraine: {stats['migraine_percent']:.1f}%"
+        f" of {stats['total_days']} logged days"
     )
     await interaction.response.send_message(summary, ephemeral=True)
 
@@ -174,10 +223,13 @@ async def find_migraine(interaction: discord.Interaction, date: str):
     summary = (
         f"**{target_date}**: migraine={row.get('migraine') or '-'}"
         f", maxalt={row.get('maxalt') or '-'}"
-        f", severity={row.get('severity') or '-'}"
-        f", hydration={row.get('hydration') or '-'}"
-        f", sweat_hard={row.get('sweat_hard') or '-'}"
-        f", sleep={row.get('sleep') or '-'}"
+        f", otc_painkiller={row.get('otc_painkiller') or '-'}"
+        f", alcohol={row.get('alcohol') or '-'}"
+        f", hard_exercise={row.get('hard_exercise') or '-'}"
+        f", nap={row.get('nap') or '-'}"
+        f", migraine_timing={row.get('migraine_timing') or '-'}"
+        f", bad_sleep={row.get('bad_sleep') or '-'}"
+        f", dehydrated={row.get('dehydrated') or '-'}"
         f"\n-# submitted {row.get('submitted_at') or '-'}"
     )
     await interaction.response.send_message(summary, ephemeral=True)
