@@ -12,11 +12,17 @@ persistent data directory when deployed on a VPS).
   `NAG_START_HOUR` (default 9am), it posts a reminder in the configured
   channel — but only once per `NAG_INTERVAL_MINUTES` (default 30), so it
   won't spam faster than that even though it checks more often.
-- Run `/migraine` in that channel to log a day. `migraine` (yes/no) and
-  `maxalt` (yes/no) are required; `severity` (1-5), `hydration` (0-2),
-  `sweat_hard` (yes/no), and `sleep` (0-2) are optional and can be left
-  blank. `date` defaults to yesterday but can be set to any past date to
-  backfill a missed day.
+- Run `/migraine` in that channel to log a day. Every health question is a
+  selectable dropdown (no numeric answers to type) and is required:
+  `migraine`, `maxalt`, `otc_painkiller`, `alcohol`, `hard_exercise`, `nap`,
+  `bad_sleep`, and `dehydrated` are yes/no. If `migraine` is yes, select
+  `migraine_timing` as morning, afternoon, or night. `date` defaults to yesterday
+  but can be set to any date to backfill a missed day.
+- After a successful `/migraine` submission, the bot also reports the
+  number of migraines in the seven-day window ending on that date, the
+  consecutive migraine-day streak ending on that date, and the percentage
+  of logged days with a migraine (including older rows with a valid migraine
+  answer).
 - Re-running `/migraine` for a date you've already logged is **rejected**
   by default (you'll get an ephemeral error) unless you also pass
   `overwrite:True`. When you do, the whole row is replaced with whatever
@@ -27,9 +33,10 @@ persistent data directory when deployed on a VPS).
 - Run `/find_migraine date:YYYY-MM-DD` to look up what's logged for a
   given date (or a "no entry found" message if nothing's logged yet).
 - By default, the CSV lives at `~/Desktop/migraine_log.csv` with columns:
-  `date, migraine, maxalt, severity, hydration, sweat_hard, sleep, submitted_at`.
-  Set `MIGRAINE_CSV_PATH` and `MIGRAINE_STATE_PATH` in `.env` to place
-  persistent data in a VPS data directory.
+  `date, migraine, maxalt, otc_painkiller, alcohol, hard_exercise, nap,
+  migraine_timing, bad_sleep, dehydrated, submitted_at`. Set `MIGRAINE_CSV_PATH`
+  and `MIGRAINE_STATE_PATH` in `.env` to place persistent data in a VPS data
+  directory.
 
 ## Setup
 
@@ -79,9 +86,8 @@ NAG_INTERVAL_MINUTES=1
 Make sure there's no CSV row for yesterday's date (delete
 `migraine_log.csv` or edit it), restart the bot, and a reminder should
 post within about a minute. Run `/migraine` and confirm the reminders
-stop, the CSV has the right row, and re-running `/migraine` for the same
-date updates the row instead of duplicating it. Restore the normal
-values (`9`, `5`, `30`) afterward.
+stop and the CSV has the right row. Restore the normal values (`9`, `5`,
+`30`) afterward.
 
 ## Keeping it running
 
