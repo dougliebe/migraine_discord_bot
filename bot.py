@@ -42,11 +42,13 @@ def parse_date_arg(date_str: Optional[str]):
 async def setup_hook():
     guild = discord.Object(id=config.GUILD_ID)
 
-    # Sync globally as well so commands removed from the code (for example
-    # an older /migraines command) do not remain visible indefinitely.
-    await bot.tree.sync()
+    # Register commands for this guild only. Discord lists global and guild
+    # commands separately, so registering both shows every command twice.
+    # Syncing the emptied global list also removes any registered earlier.
     bot.tree.copy_global_to(guild=guild)
+    bot.tree.clear_commands(guild=None)
     synced = await bot.tree.sync(guild=guild)
+    await bot.tree.sync()
     print(f"Synced guild commands: {[command.name for command in synced]}")
     nag_loop.start()
 
